@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from io import BytesIO
 
 import streamlit as st
@@ -15,29 +16,63 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+if "dark_mode" not in st.session_state:
+    st.session_state.dark_mode = False
+
+with st.sidebar:
+    dark_mode = st.toggle("Dark mode", key="dark_mode")
+
+page_bg = "#171916" if dark_mode else "#fafaf8"
+sidebar_bg = "#20231f" if dark_mode else "#f2f2ed"
+surface_bg = "#252823" if dark_mode else "#ffffff"
+ink = "#f1f0eb" if dark_mode else "#20231f"
+muted = "#b8b7ae" if dark_mode else "#777b74"
+line = "#43463f" if dark_mode else "#e9e9e4"
+accent = "#91bd9a" if dark_mode else "#476b53"
+button_hover = "#709b79" if dark_mode else "#365540"
+color_scheme = "dark" if dark_mode else "light"
+
 st.markdown(
-    """
+    f"""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600&display=swap');
-    :root { --ink: #20231f; --muted: #777b74; --line: #e9e9e4; --accent: #476b53; }
-    .stApp { background: #fafaf8; color: var(--ink); }
-    [data-testid="stSidebar"] { background: #f2f2ed; border-right: 1px solid var(--line); }
-    h1, h2, h3 { font-family: 'Playfair Display', Georgia, serif !important; color: var(--ink); }
-    p, label, button, [data-testid="stCaptionContainer"] { font-family: 'DM Sans', sans-serif; }
-    .eyebrow { color: var(--accent); font: 700 11px 'DM Sans',sans-serif; letter-spacing: .18em; text-transform: uppercase; }
-    .hero { font: 500 42px/1.12 'Playfair Display',Georgia,serif; margin: 8px 0 10px; }
-    .subtle { color: var(--muted); font: 15px/1.6 'DM Sans',sans-serif; }
-    .panel { border: 1px solid var(--line); border-radius: 14px; background: white; padding: 18px 20px; }
-    div[data-testid="stFileUploader"] { border-radius: 12px; }
-    div.stButton > button[kind="primary"], div.stDownloadButton > button {
+    :root {{
+      color-scheme: {color_scheme};
+      --ink: {ink}; --muted: {muted}; --line: {line}; --accent: {accent};
+      --page: {page_bg}; --sidebar: {sidebar_bg}; --surface: {surface_bg};
+    }}
+    html, body, .stApp, [data-testid="stAppViewContainer"], .main, .block-container {{
+      background: var(--page); color: var(--ink);
+    }}
+    [data-testid="stHeader"] {{ background: var(--page); }}
+    [data-testid="stSidebar"], [data-testid="stSidebar"] > div {{
+      background: var(--sidebar); color: var(--ink); border-right: 1px solid var(--line);
+    }}
+    h1, h2, h3, h4, p, label, [data-testid="stWidgetLabel"] p,
+    [data-testid="stMarkdownContainer"], [data-testid="stCaptionContainer"],
+    [data-testid="stFileUploaderDropzone"] small {{
+      color: var(--ink);
+    }}
+    h1, h2, h3 {{ font-family: 'Playfair Display', Georgia, serif !important; }}
+    p, label, button, [data-testid="stCaptionContainer"] {{ font-family: 'DM Sans', sans-serif; }}
+    .eyebrow {{ color: var(--accent); font: 700 11px 'DM Sans',sans-serif; letter-spacing: .18em; text-transform: uppercase; }}
+    .hero {{ color: var(--ink); font: 500 42px/1.12 'Playfair Display',Georgia,serif; margin: 8px 0 10px; }}
+    .subtle {{ color: var(--muted); font: 15px/1.6 'DM Sans',sans-serif; }}
+    .status {{ color: var(--muted); font-size: 13px; padding-top: 8px; }}
+    div[data-testid="stFileUploader"] {{ border-radius: 12px; }}
+    [data-testid="stFileUploaderDropzone"], input, textarea,
+    [data-baseweb="select"] > div, [data-testid="stFileUploader"] section {{
+      background: var(--surface); color: var(--ink); border-color: var(--line);
+    }}
+    [data-testid="stAlert"] {{ background: var(--surface); color: var(--ink); }}
+    div.stButton > button[kind="primary"], div.stDownloadButton > button {{
       background: var(--accent); border: 0; border-radius: 9px; color: white;
       font-weight: 600; min-height: 44px;
-    }
-    div.stButton > button[kind="primary"]:hover, div.stDownloadButton > button:hover {
-      background: #365540; color: white; border: 0;
-    }
-    .status { color: var(--muted); font-size: 13px; padding-top: 8px; }
-    footer { visibility: hidden; }
+    }}
+    div.stButton > button[kind="primary"]:hover, div.stDownloadButton > button:hover {{
+      background: {button_hover}; color: white; border: 0;
+    }}
+    footer {{ visibility: hidden; }}
     </style>
     """,
     unsafe_allow_html=True,
@@ -79,60 +114,81 @@ upload = st.file_uploader(
     help="JPG, PNG, or WebP · Up to 20 MB",
 )
 
-if upload is not None:
+if upload is None:
+    st.session_state.pop("generated_signature", None)
+    st.session_state.pop("generated_image", None)
+    st.write("")
+    st.info("Upload a photo above to get started. Your image will be ready to review before you generate.")
+    st.caption("Tip: a clear, well-lit photo with the subject in focus gives the best result.")
+else:
     if upload.size > 20 * 1024 * 1024:
         st.error("This image is larger than 20 MB. Please choose a smaller file.")
         st.stop()
     try:
-        original = Image.open(BytesIO(upload.getvalue()))
+        upload_bytes = upload.getvalue()
+        original = Image.open(BytesIO(upload_bytes))
         original.verify()
-        original = Image.open(BytesIO(upload.getvalue()))
+        original = Image.open(BytesIO(upload_bytes))
         original.load()
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
         st.error("We couldn't open that image. Please try a valid JPG, PNG, or WebP file.")
         st.stop()
 
-    with st.spinner("Preparing your studio image…"):
-        try:
-            result = clean_image(
-                original,
-                preset=preset,
-                brightness=brightness,
-                contrast=contrast,
-                subject_scale=subject_scale,
-                vertical_position=vertical_position,
-            )
-        except Exception as error:
-            st.error(f"Image cleanup couldn't be completed: {error}")
-            st.stop()
+    settings_signature = repr(
+        (preset, brightness, contrast, subject_scale, vertical_position)
+    ).encode()
+    current_signature = hashlib.sha256(upload_bytes + settings_signature).hexdigest()
+    st.write("")
+    st.success(f"Image uploaded: **{upload.name}**")
+    st.image(original, caption="Uploaded image · ready to clean", use_container_width=True)
+    generate = st.button(
+        "✦  Generate studio image",
+        type="primary",
+        use_container_width=True,
+    )
 
-    st.write("")
-    st.markdown("### Your preview")
-    before, after = st.columns(2, gap="large")
-    with before:
-        st.markdown("**ORIGINAL**")
-        st.image(original, use_container_width=True)
-    with after:
-        st.markdown("**STUDIO WHITE**")
-        st.image(result, use_container_width=True)
-    st.write("")
-    download_col, note_col = st.columns([1, 2], vertical_alignment="center")
-    with download_col:
-        st.download_button(
-            "↓  Download finished image",
-            data=image_to_jpeg(result),
-            file_name=f"{upload.name.rsplit('.', 1)[0]}-studio.jpg",
-            mime="image/jpeg",
-            use_container_width=True,
-            type="primary",
-        )
-    with note_col:
-        width, height = result.size
-        st.markdown(
-            f'<div class="status">Ready to download · {width:,} × {height:,} px · JPEG</div>',
-            unsafe_allow_html=True,
-        )
-else:
-    st.write("")
-    st.info("Upload a photo above to see your original and cleaned result side by side.")
-    st.caption("Tip: a clear, well-lit photo with the subject in focus gives the best result.")
+    if generate:
+        st.session_state.pop("generated_signature", None)
+        st.session_state.pop("generated_image", None)
+        with st.spinner("Preparing your studio image…"):
+            try:
+                st.session_state.generated_image = clean_image(
+                    original,
+                    preset=preset,
+                    brightness=brightness,
+                    contrast=contrast,
+                    subject_scale=subject_scale,
+                    vertical_position=vertical_position,
+                )
+                st.session_state.generated_signature = current_signature
+            except Exception as error:
+                st.error(f"Image cleanup couldn't be completed: {error}")
+
+    if st.session_state.get("generated_signature") == current_signature:
+        result = st.session_state.generated_image
+        st.write("")
+        st.markdown("### Your finished image")
+        before, after = st.columns(2, gap="large")
+        with before:
+            st.markdown("**ORIGINAL**")
+            st.image(original, use_container_width=True)
+        with after:
+            st.markdown("**STUDIO WHITE**")
+            st.image(result, use_container_width=True)
+        st.write("")
+        download_col, note_col = st.columns([1, 2], vertical_alignment="center")
+        with download_col:
+            st.download_button(
+                "↓  Download finished image",
+                data=image_to_jpeg(result),
+                file_name=f"{upload.name.rsplit('.', 1)[0]}-studio.jpg",
+                mime="image/jpeg",
+                use_container_width=True,
+                type="primary",
+            )
+        with note_col:
+            width, height = result.size
+            st.markdown(
+                f'<div class="status">Ready to download · {width:,} × {height:,} px · JPEG</div>',
+                unsafe_allow_html=True,
+            )

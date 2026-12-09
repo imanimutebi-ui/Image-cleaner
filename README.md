@@ -7,6 +7,8 @@ A polished Streamlit app for turning uploaded photos into bright, centered image
 - Removes the original background and places the subject on studio white.
 - Corrects image orientation and centers the subject on a portrait or square canvas.
 - Adjustable subject scale, vertical placement, brightness, and contrast.
+- Light and dark appearance modes.
+- Confirms the uploaded image, then generates on demand with a button.
 - Side-by-side original and finished previews with a downloadable JPEG.
 - Processes images locally in the app; uploads are not saved.
 
